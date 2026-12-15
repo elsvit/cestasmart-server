@@ -57,6 +57,7 @@ export const GENERIC_PRODUCT_FIELDS = [
   'name_en',
   'description_en',
   'size_format',
+  'weight_per_unit',
   'category_id',
   'image',
   'thumbnail',

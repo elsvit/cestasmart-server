@@ -190,6 +190,7 @@ model GenericProduct {
   name_en                String?
   description_en         String?
   size_format            String?
+  weight_per_unit        Decimal? @db.Decimal(10, 2)
   category_id            String?
   image                  String?
   thumbnail              String?
