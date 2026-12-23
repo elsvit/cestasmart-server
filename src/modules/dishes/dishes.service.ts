@@ -3,6 +3,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../../db/prisma.service';
 import { DISH_FIELDS, DISH_PRODUCT_FIELDS } from '../../common/utils/fields';
 import { asRows, pickFields, requireId, toJson } from '../../common/utils/rows';
+import { DataVersionsService } from '../data-versions/data-versions.service';
+import { DataVersionKey } from '../data-versions/data-versions.keys';
 import { UploadsService } from '../uploads/uploads.service';
 
 @Injectable()
@@ -10,6 +12,7 @@ export class DishesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly uploadsService: UploadsService,
+    private readonly dataVersions: DataVersionsService,
   ) {}
 
   async list(query?: string) {
@@ -38,19 +41,22 @@ export class DishesService {
     return toJson(row);
   }
 
-  create(body: Record<string, unknown>) {
+  async create(body: Record<string, unknown>) {
     const id = requireId(body);
     this.requireName(body);
-    return this.prisma.dish
-      .create({ data: { id, ...pickFields(body, DISH_FIELDS) } as never })
-      .then(row => toJson(row));
+    const row = await this.prisma.dish.create({
+      data: { id, ...pickFields(body, DISH_FIELDS) } as never,
+    });
+    await this.bump('dishes.dishes');
+    return toJson(row);
   }
 
-  update(id: string, body: Record<string, unknown>) {
-    return this.prisma.dish
+  async update(id: string, body: Record<string, unknown>) {
+    const row = await this.prisma.dish
       .update({ where: { id }, data: pickFields(body, DISH_FIELDS) })
-      .then(row => toJson(row))
       .catch(error => this.missing(error, 'Dish not found'));
+    await this.bump('dishes.dishes');
+    return toJson(row);
   }
 
   async remove(id: string) {
@@ -62,10 +68,11 @@ export class DishesService {
     await this.uploadsService.deleteIfOwned(row.image);
     await this.uploadsService.deleteIfOwned(row.thumbnail);
     await this.prisma.dish.delete({ where: { id } });
+    await this.bump('dishes.dishes', 'dishes.dishProducts');
   }
 
-  bulkUpsert(body: unknown) {
-    return this.bulk(asRows(body), row => {
+  async bulkUpsert(body: unknown) {
+    const saved = await this.bulk(asRows(body), row => {
       const id = requireId(row);
       this.requireName(row);
       const data = { id, ...pickFields(row, DISH_FIELDS) } as never;
@@ -75,6 +82,8 @@ export class DishesService {
         update: data,
       });
     });
+    await this.bump('dishes.dishes');
+    return saved;
   }
 
   listProducts() {
@@ -87,21 +96,21 @@ export class DishesService {
       .then(rows => rows.map(row => toJson(row)));
   }
 
-  upsertProduct(body: Record<string, unknown>) {
+  async upsertProduct(body: Record<string, unknown>) {
     const key = this.productKey(body);
     const fields = pickFields(body, DISH_PRODUCT_FIELDS);
     const data = { ...key, ...fields };
-    return this.prisma.dishProduct
-      .upsert({
-        where: { dish_id_product_id_seller: key },
-        create: data,
-        update: fields,
-      })
-      .then(row => toJson(row));
+    const row = await this.prisma.dishProduct.upsert({
+      where: { dish_id_product_id_seller: key },
+      create: data,
+      update: fields,
+    });
+    await this.bump('dishes.dishProducts');
+    return toJson(row);
   }
 
-  bulkUpsertProducts(body: unknown) {
-    return this.bulk(asRows(body), row => {
+  async bulkUpsertProducts(body: unknown) {
+    const saved = await this.bulk(asRows(body), row => {
       const key = this.productKey(row);
       const fields = pickFields(row, DISH_PRODUCT_FIELDS);
       const data = { ...key, ...fields };
@@ -111,10 +120,13 @@ export class DishesService {
         update: fields,
       });
     });
+    await this.bump('dishes.dishProducts');
+    return saved;
   }
 
   async deleteProductsForDish(dishId: string) {
     await this.prisma.dishProduct.deleteMany({ where: { dish_id: dishId } });
+    await this.bump('dishes.dishProducts');
   }
 
   async deleteProduct(dishId: string, productId: string, seller: string) {
@@ -129,6 +141,11 @@ export class DishesService {
         },
       })
       .catch(error => this.missing(error, 'Dish product not found'));
+    await this.bump('dishes.dishProducts');
+  }
+
+  private bump(...keys: DataVersionKey[]) {
+    return this.dataVersions.bump(keys);
   }
 
   private productKey(body: Record<string, unknown>) {

@@ -7,6 +7,8 @@ import {
 import { PrismaService } from '../../db/prisma.service';
 import { asRows, pickFields, requireId, toJson } from '../../common/utils/rows';
 import { CATEGORY_FIELDS, SELLER_PRODUCT_FIELDS } from '../../common/utils/fields';
+import { sellerVersionKey } from '../data-versions/data-versions.keys';
+import { DataVersionsService } from '../data-versions/data-versions.service';
 
 type RowDelegate = {
   findMany: () => Promise<unknown[]>;
@@ -28,7 +30,10 @@ const SELLERS = ['mercadona', 'carrefour'] as const;
 
 @Injectable()
 export class CatalogService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly dataVersions: DataVersionsService,
+  ) {}
 
   listCategories(seller: string) {
     return this.categories(seller).findMany().then(rows => rows.map(row => toJson(row)));
@@ -42,38 +47,42 @@ export class CatalogService {
     return toJson(row);
   }
 
-  createCategory(seller: string, body: Record<string, unknown>) {
+  async createCategory(seller: string, body: Record<string, unknown>) {
     const id = requireId(body);
-    return this.categories(seller)
-      .create({
-        data: { id, ...pickFields(body, CATEGORY_FIELDS) },
-      })
-      .then(row => toJson(row));
+    const row = await this.categories(seller).create({
+      data: { id, ...pickFields(body, CATEGORY_FIELDS) },
+    });
+    await this.bumpSeller(seller, 'categories');
+    return toJson(row);
   }
 
-  updateCategory(seller: string, id: string, body: Record<string, unknown>) {
-    return this.categories(seller)
+  async updateCategory(seller: string, id: string, body: Record<string, unknown>) {
+    const row = await this.categories(seller)
       .update({
         where: { id },
         data: pickFields(body, CATEGORY_FIELDS),
       })
-      .then(row => toJson(row))
       .catch(error => this.missing(error, 'Category not found'));
+    await this.bumpSeller(seller, 'categories');
+    return toJson(row);
   }
 
   async deleteCategory(seller: string, id: string) {
     await this.categories(seller)
       .delete({ where: { id } })
       .catch(error => this.missing(error, 'Category not found'));
+    await this.bumpSeller(seller, 'categories', 'categoryProducts');
   }
 
-  bulkUpsertCategories(seller: string, body: unknown) {
+  async bulkUpsertCategories(seller: string, body: unknown) {
     const table = this.categories(seller);
-    return this.bulk(asRows(body), row => {
+    const saved = await this.bulk(asRows(body), row => {
       const id = requireId(row);
       const data = { id, ...pickFields(row, CATEGORY_FIELDS) };
       return table.upsert({ where: { id }, create: data, update: data });
     });
+    await this.bumpSeller(seller, 'categories');
+    return saved;
   }
 
   listProducts(seller: string) {
@@ -88,59 +97,65 @@ export class CatalogService {
     return toJson(row);
   }
 
-  createProduct(seller: string, body: Record<string, unknown>) {
+  async createProduct(seller: string, body: Record<string, unknown>) {
     const id = requireId(body);
     this.requireName(body);
-    return this.products(seller)
-      .create({
-        data: { id, ...pickFields(body, SELLER_PRODUCT_FIELDS) },
-      })
-      .then(row => toJson(row));
+    const row = await this.products(seller).create({
+      data: { id, ...pickFields(body, SELLER_PRODUCT_FIELDS) },
+    });
+    await this.bumpSeller(seller, 'products');
+    return toJson(row);
   }
 
-  updateProduct(seller: string, id: string, body: Record<string, unknown>) {
-    return this.products(seller)
+  async updateProduct(seller: string, id: string, body: Record<string, unknown>) {
+    const row = await this.products(seller)
       .update({
         where: { id },
         data: pickFields(body, SELLER_PRODUCT_FIELDS),
       })
-      .then(row => toJson(row))
       .catch(error => this.missing(error, 'Product not found'));
+    await this.bumpSeller(seller, 'products');
+    return toJson(row);
   }
 
   async deleteProduct(seller: string, id: string) {
     await this.products(seller)
       .delete({ where: { id } })
       .catch(error => this.missing(error, 'Product not found'));
+    await this.bumpSeller(seller, 'products', 'categoryProducts');
   }
 
-  bulkUpsertProducts(seller: string, body: unknown) {
+  async bulkUpsertProducts(seller: string, body: unknown) {
     const table = this.products(seller);
-    return this.bulk(asRows(body), row => {
+    const saved = await this.bulk(asRows(body), row => {
       const id = requireId(row);
       this.requireName(row);
       const data = { id, ...pickFields(row, SELLER_PRODUCT_FIELDS) };
       return table.upsert({ where: { id }, create: data, update: data });
     });
+    await this.bumpSeller(seller, 'products');
+    return saved;
   }
 
   listLinks(seller: string) {
     return this.links(seller).findMany().then(rows => rows.map(row => toJson(row)));
   }
 
-  createLink(seller: string, body: Record<string, unknown>) {
+  async createLink(seller: string, body: Record<string, unknown>) {
     const { data } = this.linkKey(body);
-    return this.links(seller)
-      .create({ data })
-      .then(row => toJson(row));
+    const row = await this.links(seller).create({ data });
+    await this.bumpSeller(seller, 'categoryProducts');
+    return toJson(row);
   }
 
-  bulkUpsertLinks(seller: string, body: unknown) {
+  async bulkUpsertLinks(seller: string, body: unknown) {
     const table = this.links(seller);
-    return this.bulk(asRows(body), row => {
+    const saved = await this.bulk(asRows(body), row => {
       const { where, data } = this.linkKey(row);
       return table.upsert({ where, create: data, update: {} });
     });
+    await this.bumpSeller(seller, 'categoryProducts');
+    return saved;
   }
 
   async deleteLink(seller: string, categoryId: string, productId: string) {
@@ -149,6 +164,15 @@ export class CatalogService {
         where: { category_id_product_id: { category_id: categoryId, product_id: productId } },
       })
       .catch(error => this.missing(error, 'Category product not found'));
+    await this.bumpSeller(seller, 'categoryProducts');
+  }
+
+  private bumpSeller(
+    seller: string,
+    ...parts: Array<'categories' | 'products' | 'categoryProducts'>
+  ) {
+    this.assertSeller(seller);
+    return this.dataVersions.bump(parts.map(part => sellerVersionKey(seller, part)));
   }
 
   private categories(seller: string): RowDelegate {

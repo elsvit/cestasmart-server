@@ -6,6 +6,7 @@ import { ApiKeyGuard } from './common/guards/api-key.guard';
 import { HttpExceptionFilter } from './common/errors/http-exception.filter';
 import { PrismaModule } from './db/prisma.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
+import { DataVersionsModule } from './modules/data-versions/data-versions.module';
 import { EmailModule } from './modules/email/email.module';
 import { DishesModule } from './modules/dishes/dishes.module';
 import { GenericProductsModule } from './modules/generic-products/generic-products.module';
@@ -22,6 +23,7 @@ import { UploadsModule } from './modules/uploads/uploads.module';
     PrismaModule,
     EmailModule,
     UploadsModule,
+    DataVersionsModule,
     CatalogModule,
     GenericProductsModule,
     DishesModule,

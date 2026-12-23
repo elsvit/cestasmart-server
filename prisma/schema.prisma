@@ -347,6 +347,16 @@ model DishProduct {
   @@map("dish_products")
 }
 
+model DataVersion {
+  key        String   @id
+  version    String
+  day        String
+  seq        Int
+  updated_at DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@map("data_versions")
+}
+
 model Price {
   date           DateTime @db.Date
   seller         String
