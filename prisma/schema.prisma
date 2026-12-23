@@ -191,6 +191,7 @@ model GenericProduct {
   description_en         String?
   size_format            String?
   weight_per_unit        Decimal? @db.Decimal(10, 2)
+  weight_per_100ml       Decimal? @db.Decimal(10, 2)
   category_id            String?
   image                  String?
   thumbnail              String?
@@ -206,7 +207,6 @@ model GenericProduct {
   monounsaturated_fat    Decimal? @db.Decimal(10, 2)
   polyunsaturated_fat    Decimal? @db.Decimal(10, 2)
   cholesterol            Decimal? @db.Decimal(10, 2)
-  sodium                 Decimal? @db.Decimal(10, 2)
   water                  Decimal? @db.Decimal(10, 2)
   vitamins               String[]
   minerals               String[]
