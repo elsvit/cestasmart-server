@@ -74,8 +74,7 @@ export const GENERIC_PRODUCT_FIELDS = [
   'polyunsaturated_fat',
   'cholesterol',
   'sodium',
-  'vitamins',
-  'minerals',
+  'water',
   'nutri_score',
   'total_dissolved_solids',
   'allergens',
@@ -83,6 +82,43 @@ export const GENERIC_PRODUCT_FIELDS = [
   'rate',
   'created_at',
   'updated_at',
+] as const;
+
+export const GENERIC_PRODUCT_VITAMIN_FIELDS = [
+  'vitamin_a',
+  'vitamin_b1',
+  'vitamin_b12',
+  'vitamin_b2',
+  'vitamin_b3',
+  'vitamin_b5',
+  'vitamin_b6',
+  'vitamin_b7',
+  'vitamin_b9',
+  'vitamin_c',
+  'vitamin_d',
+  'vitamin_e',
+  'vitamin_k',
+  'choline',
+] as const;
+
+export const GENERIC_PRODUCT_MINERAL_FIELDS = [
+  'calcium',
+  'chloride',
+  'chromium',
+  'cobalt',
+  'copper',
+  'fluoride',
+  'iodine',
+  'iron',
+  'magnesium',
+  'manganese',
+  'molybdenum',
+  'phosphorus',
+  'potassium',
+  'selenium',
+  'sodium',
+  'sulfur',
+  'zinc',
 ] as const;
 
 export const DISH_FIELDS = [
