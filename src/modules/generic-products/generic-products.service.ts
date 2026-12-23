@@ -9,6 +9,8 @@ import {
   MATCHING_FIELDS,
 } from '../../common/utils/fields';
 import { asRows, pickFields, requireId, toJson } from '../../common/utils/rows';
+import { DataVersionKey } from '../data-versions/data-versions.keys';
+import { DataVersionsService } from '../data-versions/data-versions.service';
 import { UploadsService } from '../uploads/uploads.service';
 
 const PRODUCT_NUTRIENT_INCLUDE = {
@@ -21,6 +23,7 @@ export class GenericProductsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly uploadsService: UploadsService,
+    private readonly dataVersions: DataVersionsService,
   ) {}
 
   listCategories() {
@@ -35,29 +38,33 @@ export class GenericProductsService {
     return toJson(row);
   }
 
-  createCategory(body: Record<string, unknown>) {
+  async createCategory(body: Record<string, unknown>) {
     const id = requireId(body);
     this.requireName(body);
-    return this.prisma.genericCategory
-      .create({ data: { id, ...pickFields(body, CATEGORY_FIELDS) } as never })
-      .then(row => toJson(row));
+    const row = await this.prisma.genericCategory.create({
+      data: { id, ...pickFields(body, CATEGORY_FIELDS) } as never,
+    });
+    await this.bump('generic.categories');
+    return toJson(row);
   }
 
-  updateCategory(id: string, body: Record<string, unknown>) {
-    return this.prisma.genericCategory
+  async updateCategory(id: string, body: Record<string, unknown>) {
+    const row = await this.prisma.genericCategory
       .update({ where: { id }, data: pickFields(body, CATEGORY_FIELDS) })
-      .then(row => toJson(row))
       .catch(error => this.missing(error, 'Category not found'));
+    await this.bump('generic.categories');
+    return toJson(row);
   }
 
   async deleteCategory(id: string) {
     await this.prisma.genericCategory
       .delete({ where: { id } })
       .catch(error => this.missing(error, 'Category not found'));
+    await this.bump('generic.categories', 'generic.categoryProducts');
   }
 
-  bulkUpsertCategories(body: unknown) {
-    return this.bulk(asRows(body), row => {
+  async bulkUpsertCategories(body: unknown) {
+    const saved = await this.bulk(asRows(body), row => {
       const id = requireId(row);
       const data = { id, ...pickFields(row, CATEGORY_FIELDS) } as never;
       return this.prisma.genericCategory.upsert({
@@ -66,6 +73,8 @@ export class GenericProductsService {
         update: data,
       });
     });
+    await this.bump('generic.categories');
+    return saved;
   }
 
   listProducts() {
@@ -92,6 +101,7 @@ export class GenericProductsService {
       data: { id, ...pickFields(body, GENERIC_PRODUCT_FIELDS) } as never,
     });
     await this.saveNutrientAmounts(id, body);
+    await this.bump('generic.products');
     return this.getProduct(id);
   }
 
@@ -100,6 +110,7 @@ export class GenericProductsService {
       .update({ where: { id }, data: pickFields(body, GENERIC_PRODUCT_FIELDS) })
       .catch(error => this.missing(error, 'Product not found'));
     await this.saveNutrientAmounts(id, body);
+    await this.bump('generic.products');
     return this.getProduct(id);
   }
 
@@ -112,6 +123,7 @@ export class GenericProductsService {
     await this.uploadsService.deleteIfOwned(row.image);
     await this.uploadsService.deleteIfOwned(row.thumbnail);
     await this.prisma.genericProduct.delete({ where: { id } });
+    await this.bump('generic.products', 'generic.categoryProducts', 'generic.productMatching');
   }
 
   async bulkUpsertProducts(body: unknown) {
@@ -131,6 +143,10 @@ export class GenericProductsService {
       saved.push(await this.getProduct(id));
     }
 
+    if (rows.length > 0) {
+      await this.bump('generic.products');
+    }
+
     return saved;
   }
 
@@ -140,15 +156,15 @@ export class GenericProductsService {
       .then(rows => rows.map(row => toJson(row)));
   }
 
-  createMatching(body: Record<string, unknown>) {
+  async createMatching(body: Record<string, unknown>) {
     const data = this.matchingData(body);
-    return this.prisma.genericProductMatching
-      .create({ data })
-      .then(row => toJson(row));
+    const row = await this.prisma.genericProductMatching.create({ data });
+    await this.bump('generic.productMatching');
+    return toJson(row);
   }
 
-  bulkUpsertMatching(body: unknown) {
-    return this.bulk(asRows(body), row => {
+  async bulkUpsertMatching(body: unknown) {
+    const saved = await this.bulk(asRows(body), row => {
       const data = this.matchingData(row);
       return this.prisma.genericProductMatching.upsert({
         where: {
@@ -162,12 +178,15 @@ export class GenericProductsService {
         update: data,
       });
     });
+    await this.bump('generic.productMatching');
+    return saved;
   }
 
   async deleteMatching(id: string) {
     await this.prisma.genericProductMatching
       .delete({ where: { id } })
       .catch(error => this.missing(error, 'Matching product not found'));
+    await this.bump('generic.productMatching');
   }
 
   async deleteMatchingByKey(
@@ -182,6 +201,7 @@ export class GenericProductsService {
         seller_product_id: sellerProductId,
       },
     });
+    await this.bump('generic.productMatching');
   }
 
   listLinks() {
@@ -190,15 +210,15 @@ export class GenericProductsService {
       .then(rows => rows.map(row => toJson(row)));
   }
 
-  createLink(body: Record<string, unknown>) {
+  async createLink(body: Record<string, unknown>) {
     const data = this.linkData(body);
-    return this.prisma.genericCategoryProduct
-      .create({ data })
-      .then(row => toJson(row));
+    const row = await this.prisma.genericCategoryProduct.create({ data });
+    await this.bump('generic.categoryProducts');
+    return toJson(row);
   }
 
-  bulkUpsertLinks(body: unknown) {
-    return this.bulk(asRows(body), row => {
+  async bulkUpsertLinks(body: unknown) {
+    const saved = await this.bulk(asRows(body), row => {
       const data = this.linkData(row);
       return this.prisma.genericCategoryProduct.upsert({
         where: { category_id_product_id: data },
@@ -206,6 +226,8 @@ export class GenericProductsService {
         update: {},
       });
     });
+    await this.bump('generic.categoryProducts');
+    return saved;
   }
 
   async deleteLink(categoryId: string, productId: string) {
@@ -219,6 +241,11 @@ export class GenericProductsService {
         },
       })
       .catch(error => this.missing(error, 'Category product not found'));
+    await this.bump('generic.categoryProducts');
+  }
+
+  private bump(...keys: DataVersionKey[]) {
+    return this.dataVersions.bump(keys);
   }
 
   private matchingData(body: Record<string, unknown>) {
