@@ -4,10 +4,17 @@ import { PrismaService } from '../../db/prisma.service';
 import {
   CATEGORY_FIELDS,
   GENERIC_PRODUCT_FIELDS,
+  GENERIC_PRODUCT_MINERAL_FIELDS,
+  GENERIC_PRODUCT_VITAMIN_FIELDS,
   MATCHING_FIELDS,
 } from '../../common/utils/fields';
 import { asRows, pickFields, requireId, toJson } from '../../common/utils/rows';
 import { UploadsService } from '../uploads/uploads.service';
+
+const PRODUCT_NUTRIENT_INCLUDE = {
+  vitaminAmounts: true,
+  mineralAmounts: true,
+} as const;
 
 @Injectable()
 export class GenericProductsService {
@@ -62,30 +69,38 @@ export class GenericProductsService {
   }
 
   listProducts() {
-    return this.prisma.genericProduct.findMany().then(rows => rows.map(row => toJson(row)));
+    return this.prisma.genericProduct
+      .findMany({ include: PRODUCT_NUTRIENT_INCLUDE })
+      .then(rows => rows.map(row => this.toProductJson(row)));
   }
 
   async getProduct(id: string) {
-    const row = await this.prisma.genericProduct.findUnique({ where: { id } });
+    const row = await this.prisma.genericProduct.findUnique({
+      where: { id },
+      include: PRODUCT_NUTRIENT_INCLUDE,
+    });
     if (!row) {
       throw new NotFoundException('Product not found');
     }
-    return toJson(row);
+    return this.toProductJson(row);
   }
 
-  createProduct(body: Record<string, unknown>) {
+  async createProduct(body: Record<string, unknown>) {
     const id = requireId(body);
     this.requireName(body);
-    return this.prisma.genericProduct
-      .create({ data: { id, ...pickFields(body, GENERIC_PRODUCT_FIELDS) } as never })
-      .then(row => toJson(row));
+    await this.prisma.genericProduct.create({
+      data: { id, ...pickFields(body, GENERIC_PRODUCT_FIELDS) } as never,
+    });
+    await this.saveNutrientAmounts(id, body);
+    return this.getProduct(id);
   }
 
-  updateProduct(id: string, body: Record<string, unknown>) {
-    return this.prisma.genericProduct
+  async updateProduct(id: string, body: Record<string, unknown>) {
+    await this.prisma.genericProduct
       .update({ where: { id }, data: pickFields(body, GENERIC_PRODUCT_FIELDS) })
-      .then(row => toJson(row))
       .catch(error => this.missing(error, 'Product not found'));
+    await this.saveNutrientAmounts(id, body);
+    return this.getProduct(id);
   }
 
   async deleteProduct(id: string) {
@@ -99,17 +114,24 @@ export class GenericProductsService {
     await this.prisma.genericProduct.delete({ where: { id } });
   }
 
-  bulkUpsertProducts(body: unknown) {
-    return this.bulk(asRows(body), row => {
+  async bulkUpsertProducts(body: unknown) {
+    const rows = asRows(body);
+    const saved = [];
+
+    for (const row of rows) {
       const id = requireId(row);
       this.requireName(row);
       const data = { id, ...pickFields(row, GENERIC_PRODUCT_FIELDS) } as never;
-      return this.prisma.genericProduct.upsert({
+      await this.prisma.genericProduct.upsert({
         where: { id },
         create: data,
         update: data,
       });
-    });
+      await this.saveNutrientAmounts(id, row);
+      saved.push(await this.getProduct(id));
+    }
+
+    return saved;
   }
 
   listMatching() {
@@ -244,6 +266,109 @@ export class GenericProductsService {
   private requireName(body: Record<string, unknown>) {
     if (typeof body.name !== 'string' || body.name.trim() === '') {
       throw new BadRequestException('name is required');
+    }
+  }
+
+  private toProductJson(row: {
+    vitaminAmounts?: Record<string, unknown> | null;
+    mineralAmounts?: Record<string, unknown> | null;
+    vitamins?: unknown;
+    minerals?: unknown;
+  }) {
+    const json = toJson(row) as Record<string, unknown>;
+    json.vitamins = this.amountsFromRow(
+      json.vitaminAmounts as Record<string, unknown> | null,
+      GENERIC_PRODUCT_VITAMIN_FIELDS,
+    );
+    json.minerals = this.amountsFromRow(
+      json.mineralAmounts as Record<string, unknown> | null,
+      GENERIC_PRODUCT_MINERAL_FIELDS,
+    );
+    delete json.vitaminAmounts;
+    delete json.mineralAmounts;
+    return json;
+  }
+
+  private amountsFromRow(
+    row: Record<string, unknown> | null | undefined,
+    fields: readonly string[],
+  ) {
+    if (!row) {
+      return null;
+    }
+
+    const amounts: Record<string, number> = {};
+    for (const field of fields) {
+      const value = row[field];
+      if (value === null || value === undefined) {
+        continue;
+      }
+      const amount = typeof value === 'number' ? value : Number(value);
+      if (Number.isFinite(amount)) {
+        amounts[field] = amount;
+      }
+    }
+
+    return Object.keys(amounts).length > 0 ? amounts : null;
+  }
+
+  private nutrientData(value: unknown, fields: readonly string[]) {
+    if (value === undefined) {
+      return undefined;
+    }
+    if (value === null) {
+      return null;
+    }
+    if (typeof value !== 'object' || Array.isArray(value)) {
+      return undefined;
+    }
+
+    const source = value as Record<string, unknown>;
+    const data: Record<string, number | null> = {};
+
+    for (const field of fields) {
+      const raw = source[field];
+      if (raw === undefined || raw === null || raw === '') {
+        data[field] = null;
+        continue;
+      }
+
+      const amount = typeof raw === 'number' ? raw : Number(raw);
+      if (!Number.isFinite(amount)) {
+        throw new BadRequestException(`${field} must be a number`);
+      }
+      data[field] = amount;
+    }
+
+    return data;
+  }
+
+  private async saveNutrientAmounts(productId: string, body: Record<string, unknown>) {
+    const vitamins = this.nutrientData(body.vitamins, GENERIC_PRODUCT_VITAMIN_FIELDS);
+    const minerals = this.nutrientData(body.minerals, GENERIC_PRODUCT_MINERAL_FIELDS);
+
+    if (vitamins === null) {
+      await this.prisma.genericProductVitamins.deleteMany({
+        where: { generic_product_id: productId },
+      });
+    } else if (vitamins) {
+      await this.prisma.genericProductVitamins.upsert({
+        where: { generic_product_id: productId },
+        create: { generic_product_id: productId, ...vitamins },
+        update: vitamins,
+      });
+    }
+
+    if (minerals === null) {
+      await this.prisma.genericProductMinerals.deleteMany({
+        where: { generic_product_id: productId },
+      });
+    } else if (minerals) {
+      await this.prisma.genericProductMinerals.upsert({
+        where: { generic_product_id: productId },
+        create: { generic_product_id: productId, ...minerals },
+        update: minerals,
+      });
     }
   }
 
