@@ -5,6 +5,7 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ApiKeyGuard } from './common/guards/api-key.guard';
 import { HttpExceptionFilter } from './common/errors/http-exception.filter';
 import { PrismaModule } from './db/prisma.module';
+import { AiModule } from './modules/ai/ai.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { DataVersionsModule } from './modules/data-versions/data-versions.module';
 import { EmailModule } from './modules/email/email.module';
@@ -24,6 +25,7 @@ import { UploadsModule } from './modules/uploads/uploads.module';
     EmailModule,
     UploadsModule,
     DataVersionsModule,
+    AiModule,
     CatalogModule,
     GenericProductsModule,
     DishesModule,
