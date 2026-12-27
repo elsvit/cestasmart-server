@@ -5,6 +5,7 @@ import {
   CATEGORY_FIELDS,
   GENERIC_PRODUCT_FIELDS,
   GENERIC_PRODUCT_MINERAL_FIELDS,
+  GENERIC_PRODUCT_OTHER_ELEMENT_FIELDS,
   GENERIC_PRODUCT_VITAMIN_FIELDS,
   MATCHING_FIELDS,
 } from '../../common/utils/fields';
@@ -16,6 +17,7 @@ import { UploadsService } from '../uploads/uploads.service';
 const PRODUCT_NUTRIENT_INCLUDE = {
   vitaminAmounts: true,
   mineralAmounts: true,
+  otherElementAmounts: true,
 } as const;
 
 @Injectable()
@@ -299,8 +301,10 @@ export class GenericProductsService {
   private toProductJson(row: {
     vitaminAmounts?: Record<string, unknown> | null;
     mineralAmounts?: Record<string, unknown> | null;
+    otherElementAmounts?: Record<string, unknown> | null;
     vitamins?: unknown;
     minerals?: unknown;
+    otherElements?: unknown;
   }) {
     const json = toJson(row) as Record<string, unknown>;
     json.vitamins = this.amountsFromRow(
@@ -311,8 +315,13 @@ export class GenericProductsService {
       json.mineralAmounts as Record<string, unknown> | null,
       GENERIC_PRODUCT_MINERAL_FIELDS,
     );
+    json.otherElements = this.amountsFromRow(
+      json.otherElementAmounts as Record<string, unknown> | null,
+      GENERIC_PRODUCT_OTHER_ELEMENT_FIELDS,
+    );
     delete json.vitaminAmounts;
     delete json.mineralAmounts;
+    delete json.otherElementAmounts;
     return json;
   }
 
@@ -373,6 +382,10 @@ export class GenericProductsService {
   private async saveNutrientAmounts(productId: string, body: Record<string, unknown>) {
     const vitamins = this.nutrientData(body.vitamins, GENERIC_PRODUCT_VITAMIN_FIELDS);
     const minerals = this.nutrientData(body.minerals, GENERIC_PRODUCT_MINERAL_FIELDS);
+    const otherElements = this.nutrientData(
+      body.otherElements,
+      GENERIC_PRODUCT_OTHER_ELEMENT_FIELDS,
+    );
 
     if (vitamins === null) {
       await this.prisma.genericProductVitamins.deleteMany({
@@ -395,6 +408,18 @@ export class GenericProductsService {
         where: { generic_product_id: productId },
         create: { generic_product_id: productId, ...minerals },
         update: minerals,
+      });
+    }
+
+    if (otherElements === null) {
+      await this.prisma.genericProductOtherElements.deleteMany({
+        where: { generic_product_id: productId },
+      });
+    } else if (otherElements) {
+      await this.prisma.genericProductOtherElements.upsert({
+        where: { generic_product_id: productId },
+        create: { generic_product_id: productId, ...otherElements },
+        update: otherElements,
       });
     }
   }
