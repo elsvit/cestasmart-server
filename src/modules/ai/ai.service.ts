@@ -4,6 +4,8 @@ import { ConfigService } from '@nestjs/config';
 import {
   ALLOWED_ALLERGENS,
   ALLOWED_MINERALS,
+  ALLOWED_OTHER_ELEMENTS,
+  ALLOWED_STORAGE_CONDITIONS,
   ALLOWED_VITAMINS,
   PRODUCT_ENRICHMENT_PROMPT,
   PRODUCT_ENRICHMENT_SCHEMA,
@@ -41,8 +43,10 @@ export type GenericProductEnrichment = {
   };
   vitamins: NutrientItem[];
   minerals: NutrientItem[];
+  otherElements: NutrientItem[];
   allergens: string[] | null;
   nutriScore: 'A' | 'B' | 'C' | 'D' | 'E' | null;
+  storageConditions: string | null;
 };
 
 const asNumber = (value: unknown): number | null => {
@@ -155,6 +159,41 @@ export class AiService {
             languages: ['es', 'en'],
             allowedVitamins: ALLOWED_VITAMINS,
             allowedMinerals: ALLOWED_MINERALS,
+            allowedOtherElements: ALLOWED_OTHER_ELEMENTS,
+            otherElementUnits: {
+              alcohol: 'percent',
+              acetic_acid: 'g',
+              citric_acid: 'g',
+              lactic_acid: 'g',
+              malic_acid: 'g',
+              tartaric_acid: 'g',
+              caffeine: 'mg',
+              taurine: 'mg',
+              creatine: 'mg',
+              carnitine: 'mg',
+              coenzyme_q10: 'mg',
+              polyphenols: 'mg',
+              flavonoids: 'mg',
+              anthocyanins: 'mg',
+              phytosterols: 'mg',
+              starch: 'g',
+              polyols: 'g',
+              resistant_starch: 'g',
+              oligosaccharides: 'g',
+              trans_fat: 'g',
+              omega_3: 'g',
+              omega_6: 'g',
+              epa: 'mg',
+              dha: 'mg',
+              ash: 'g',
+              organic_acids: 'g',
+              purines: 'mg',
+              nitrates: 'mg',
+              oxalates: 'mg',
+              phytoestrogens: 'mg',
+              water_soluble_extract: 'percent',
+              total_dissolved_solids: 'mg',
+            },
             allowedAllergens: ALLOWED_ALLERGENS,
           }),
         },
@@ -232,6 +271,12 @@ export class AiService {
       ? (raw.nutriScore as GenericProductEnrichment['nutriScore'])
       : null;
 
+    const storageConditions = ALLOWED_STORAGE_CONDITIONS.includes(
+      raw.storageConditions as never,
+    )
+      ? raw.storageConditions
+      : null;
+
     return {
       nameEn: String(raw.nameEn || '').trim(),
       descriptionEs: String(raw.descriptionEs || '').trim(),
@@ -254,8 +299,10 @@ export class AiService {
       },
       vitamins: uniqueNutrients(raw.vitamins, ALLOWED_VITAMINS),
       minerals: uniqueNutrients(raw.minerals, ALLOWED_MINERALS),
+      otherElements: uniqueNutrients(raw.otherElements, ALLOWED_OTHER_ELEMENTS),
       allergens,
       nutriScore,
+      storageConditions,
     };
   }
 }
